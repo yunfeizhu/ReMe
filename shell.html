@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ReMe Studio · Tag pagination</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f4f6f5;
+        color: #19332e;
+        font:
+          15px/1.55 system-ui,
+          sans-serif;
+      }
+      main {
+        margin: 0 auto;
+        max-width: 1520px;
+        padding: 22px 28px;
+      }
+      header,
+      .bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 22px;
+        letter-spacing: -0.4px;
+      }
+      h2 {
+        font-size: 16px;
+      }
+      header span {
+        font-size: 13px;
+        color: #547269;
+      }
+      p {
+        color: #48645d;
+        font-size: 14px;
+        margin: 9px 0 15px;
+      }
+      .columns {
+        display: grid;
+        grid-template-columns: minmax(360px, 390px) minmax(680px, 1fr);
+        gap: 24px;
+      }
+      .bar {
+        min-height: 40px;
+      }
+      button {
+        font: inherit;
+        font-size: 13px;
+        background: white;
+        border: 1px solid #c7d6d1;
+        border-radius: 8px;
+        color: #225143;
+        cursor: pointer;
+        padding: 6px 12px;
+      }
+      button:hover {
+        background: #e1f1e9;
+      }
+      button:disabled {
+        color: #84908c;
+        cursor: default;
+      }
+      #shrink {
+        background: #23624e;
+        color: white;
+        border-color: #23624e;
+      }
+      iframe {
+        width: 100%;
+        height: clamp(570px, 72vh, 840px);
+        display: block;
+        border: 1px solid #d6dfdb;
+        border-radius: 12px;
+        background: white;
+      }
+      @media (max-width: 1090px) {
+        .columns {
+          display: flex;
+          flex-direction: column;
+        }
+        section:first-child {
+          max-width: 390px;
+        }
+        section:last-child {
+          min-width: 660px;
+        }
+        main {
+          padding: 14px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>ReMe Studio · Memory → Tags</h1>
+        <span>101 sample documents · Local fixture replay</span>
+      </header>
+      <p>
+        Both panes start with the work tag selected. The mobile list opens at
+        the end of page 1. The desktop list opens on page 2.
+      </p>
+      <div class="columns">
+        <section>
+          <div class="bar">
+            <h2>Mobile</h2>
+            <button id="bottom">Scroll to bottom</button>
+          </div>
+          <p>Can you open the last file, 2026-12-10.md?</p>
+          <iframe title="Mobile" id="phone" name="platform=android"></iframe>
+        </section>
+        <section>
+          <div class="bar">
+            <h2>Desktop</h2>
+            <div>
+              <button id="shrink" disabled>
+                Remove the last tag and refresh
+              </button>
+              <button id="reset">Reset both</button>
+            </div>
+          </div>
+          <p id="status" aria-live="polite">
+            Remove work from the last file. The other 100 files should still be
+            visible.
+          </p>
+          <iframe title="Desktop" id="desk" name="platform=desktop"></iframe>
+        </section>
+      </div>
+    </main>
+    <script>
+      const studio = __STUDIO_HTML__;
+      const byId = (id) => document.getElementById(id);
+      const one = (frame, selector) =>
+        frame.contentDocument.querySelector(selector);
+      function bottom(frame) {
+        const list = one(frame, ".timeline-list-scroll");
+        if (list) list.scrollTop = list.scrollHeight;
+      }
+      async function waitFor(frame, selector) {
+        for (let i = 0; i < 200; i++) {
+          const node = one(frame, selector);
+          if (node) return node;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        throw new Error("Missing " + selector);
+      }
+      async function load(frame, desktop) {
+        const ready = new Promise((resolve) => (frame.onload = resolve));
+        frame.srcdoc = studio;
+        await ready;
+        const nav = await waitFor(
+          frame,
+          desktop ? ".memory-source-nav" : ".mobile-section-menu",
+        );
+        Array.from(nav.querySelectorAll("button"))
+          .find((b) => b.textContent.trim() === "Tags")
+          .click();
+        const tag = await waitFor(frame, ".tag-cloud button");
+        tag.click();
+        await waitFor(frame, ".timeline-card:nth-child(100)");
+        if (desktop) {
+          const next = await waitFor(frame, '[aria-label="Next page"]');
+          next.scrollIntoView({ block: "nearest" });
+          next.click();
+          await waitFor(frame, ".timeline-card:only-child");
+          byId("shrink").disabled = false;
+        } else bottom(frame);
+      }
+      byId("bottom").onclick = () => bottom(byId("phone"));
+      byId("reset").onclick = () => location.reload();
+      byId("shrink").onclick = async () => {
+        const frame = byId("desk");
+        if (
+          !one(frame, '.pagination button[aria-label="Next page"]:disabled')
+        ) {
+          byId("status").textContent = "Go back to page 2 or reset both panes.";
+          return;
+        }
+        one(frame, ".timeline-close")?.click();
+        frame.contentWindow.fixtureCount = 100;
+        one(frame, '[aria-label="Refresh documents"]').click();
+        byId("shrink").disabled = true;
+        await waitFor(frame, ".timeline-empty, .timeline-card:nth-child(100)");
+        byId("status").textContent =
+          "The work tag now matches 100 files. Check the document count and the list.";
+      };
+      load(byId("phone"), false);
+      load(byId("desk"), true);
+    </script>
+  </body>
+</html>
